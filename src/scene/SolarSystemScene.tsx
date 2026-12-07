@@ -2,9 +2,11 @@ import React from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import * as THREE from 'three';
+import { MARS_MISSIONS, MissionAgency } from '../astronomy/marsMission';
 import { BodyId } from '../astronomy/planetsData';
 import { CameraRig } from './CameraRig';
 import { CosmicBackdrop } from './CosmicBackdrop';
+import { MarsMissionScene } from './MarsMissionScene';
 import { OrbitTrails } from './OrbitTrails';
 import { PlanetSystem } from './PlanetSystem';
 import { Sun } from './Sun';
@@ -15,6 +17,8 @@ interface SimulationClockProps {
   isPlaying: boolean;
   speedMultiplier: number;
   scaleMode: 'cinematic' | 'logarithmic';
+  missionActive: boolean;
+  missionAgency: MissionAgency;
 }
 
 const SimulationClock: React.FC<SimulationClockProps> = ({
@@ -22,12 +26,21 @@ const SimulationClock: React.FC<SimulationClockProps> = ({
   isPlaying,
   speedMultiplier,
   scaleMode,
+  missionActive,
+  missionAgency,
 }) => {
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
 
     if (isPlaying) {
-      simRefs.current.simTimeMs += delta * 1000 * speedMultiplier;
+      let nextMs = simRefs.current.simTimeMs + delta * 1000 * speedMultiplier;
+      if (missionActive) {
+        const profile = MARS_MISSIONS[missionAgency];
+        const startMs = Date.parse(profile.launchIso);
+        const endMs = Date.parse(profile.arrivalIso);
+        nextMs = Math.max(startMs, Math.min(endMs, nextMs));
+      }
+      simRefs.current.simTimeMs = nextMs;
     }
 
     const targetMix = scaleMode === 'logarithmic' ? 1 : 0;
@@ -75,6 +88,8 @@ export const SolarSystemScene: React.FC<SolarSystemSceneProps> = ({
         isPlaying={settings.isPlaying}
         speedMultiplier={settings.speedMultiplier}
         scaleMode={settings.scaleMode}
+        missionActive={settings.missionActive}
+        missionAgency={settings.missionAgency}
       />
 
       <CosmicBackdrop simRefs={simRefs} showGrid={settings.showGrid} />
@@ -101,11 +116,22 @@ export const SolarSystemScene: React.FC<SolarSystemSceneProps> = ({
         onSelect={onSelectBody}
       />
 
+      {settings.missionActive && (
+        <MarsMissionScene
+          agency={settings.missionAgency}
+          simRefs={simRefs}
+          cinemaMode={settings.cinemaMode}
+        />
+      )}
+
       <CameraRig
         simRefs={simRefs}
         selectedBody={settings.selectedBody}
         cameraPreset={settings.cameraPreset}
         cameraTrigger={settings.cameraTrigger}
+        missionActive={settings.missionActive}
+        missionCameraMode={settings.missionCameraMode}
+        missionCameraTrigger={settings.missionCameraTrigger}
       />
 
       {/* Selective HDR Bloom: only solar photosphere & corona (>0.95 luminance) bloom cleanly */}

@@ -4,6 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { getBodySceneRadius } from '../astronomy/ephemeris';
+import { MissionCameraMode } from '../astronomy/marsMission';
 import { BODY_MAP, BodyId, PlanetId } from '../astronomy/planetsData';
 import { CameraPreset, SimulationRefs } from './types';
 
@@ -12,6 +13,9 @@ interface CameraRigProps {
   selectedBody: BodyId;
   cameraPreset: CameraPreset;
   cameraTrigger: number;
+  missionActive: boolean;
+  missionCameraMode: MissionCameraMode;
+  missionCameraTrigger: number;
 }
 
 function easeInOutCubic(t: number): number {
@@ -23,6 +27,9 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   selectedBody,
   cameraPreset,
   cameraTrigger,
+  missionActive,
+  missionCameraMode,
+  missionCameraTrigger,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const { camera } = useThree();
@@ -49,7 +56,25 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     return out.copy(simRefs.current.planetPositions[id as PlanetId]);
   };
 
+  const getActiveTargetPos = (out = new THREE.Vector3()): THREE.Vector3 => {
+    if (missionActive) {
+      if (missionCameraMode === 'craft') {
+        return out.copy(simRefs.current.missionCraftPosition);
+      }
+      if (missionCameraMode === 'earth') {
+        return getBodyWorldPos('earth', out);
+      }
+      if (missionCameraMode === 'mars') {
+        return getBodyWorldPos('mars', out);
+      }
+      return out.set(0, 0, 0);
+    }
+    return getBodyWorldPos(selectedBody, out);
+  };
+
+  // Standard Solar System camera transitions
   useEffect(() => {
+    if (missionActive) return;
     const controls = controlsRef.current;
     if (!controls) return;
 
@@ -89,9 +114,10 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       const radius = getBodySceneRadius(selectedBody, simRefs.current.scaleMix);
       const bodyPos = getBodyWorldPos(selectedBody);
 
-      // Compensate framing distance on portrait mobile viewports so planets never clip horizontally
       const aspect =
-        camera instanceof THREE.PerspectiveCamera ? camera.aspect : window.innerWidth / Math.max(window.innerHeight, 1);
+        camera instanceof THREE.PerspectiveCamera
+          ? camera.aspect
+          : window.innerWidth / Math.max(window.innerHeight, 1);
       const portraitBoost = aspect < 1 ? Math.min(1.85, 1.08 / Math.max(aspect, 0.45)) : 1.0;
 
       const distMult =
@@ -110,7 +136,6 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
       toSun.normalize();
 
-      // Dramatic three-quarter lighting: Earth shows glowing night city lights, Saturn shows crisp ring shadow
       const angle =
         selectedBody === 'saturn' ? 1.32 : selectedBody === 'earth' ? 1.28 : 1.02;
       const sideDir = toSun.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
@@ -121,10 +146,63 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       anim.arcHeight = Math.min(18, anim.startPos.distanceTo(bodyPos) * 0.12);
     }
 
-    getBodyWorldPos(selectedBody, prevTrackedPosRef.current);
+    getActiveTargetPos(prevTrackedPosRef.current);
     hasPrevTrackedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedBody, cameraPreset, cameraTrigger]);
+  }, [selectedBody, cameraPreset, cameraTrigger, missionActive]);
+
+  // Guided Mars Mission camera choreography
+  useEffect(() => {
+    if (!missionActive) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    const anim = animRef.current;
+    anim.startPos.copy(camera.position);
+    anim.startTarget.copy(controls.target);
+    anim.progress = 0;
+    anim.active = true;
+
+    const aspect =
+      camera instanceof THREE.PerspectiveCamera
+        ? camera.aspect
+        : window.innerWidth / Math.max(window.innerHeight, 1);
+    const portraitBoost = aspect < 1 ? Math.min(1.75, 1.05 / Math.max(aspect, 0.45)) : 1.0;
+
+    if (missionCameraMode === 'arc') {
+      // Sweeping elevated vantage point framing the full Earth -> Mars heliocentric transfer ellipse
+      anim.isFixedTarget = true;
+      anim.fixedTarget.set(-2, 0, -2);
+      anim.endOffset.set(16 * portraitBoost, 44 * portraitBoost, 34 * portraitBoost);
+      anim.duration = 1.35;
+      anim.arcHeight = 6;
+    } else if (missionCameraMode === 'craft') {
+      anim.isFixedTarget = false;
+      const craftPos = simRefs.current.missionCraftPosition;
+      const outDir = craftPos.clone().normalize();
+      if (outDir.lengthSq() < 0.01) outDir.set(0.6, 0, 0.8);
+      const side = outDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.72);
+      const dist = 5.4 * portraitBoost;
+      anim.endOffset.set(side.x * dist, dist * 0.42, side.z * dist);
+      anim.duration = 1.25;
+      anim.arcHeight = 3;
+    } else {
+      anim.isFixedTarget = false;
+      const focusId: PlanetId = missionCameraMode === 'earth' ? 'earth' : 'mars';
+      const radius = getBodySceneRadius(focusId, simRefs.current.scaleMix);
+      const pos = getBodyWorldPos(focusId);
+      const toSun = new THREE.Vector3(0, 0, 0).sub(pos).normalize();
+      const side = toSun.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.05);
+      const dist = radius * 5.2 * portraitBoost;
+      anim.endOffset.set(side.x * dist, dist * 0.34, side.z * dist);
+      anim.duration = 1.3;
+      anim.arcHeight = 4;
+    }
+
+    getActiveTargetPos(prevTrackedPosRef.current);
+    hasPrevTrackedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missionActive, missionCameraMode, missionCameraTrigger]);
 
   useEffect(() => {
     const controls = controlsRef.current;
@@ -153,14 +231,14 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     if (!controls) return;
     const delta = Math.min(rawDelta, 0.05);
 
-    const bodyPos = getBodyWorldPos(selectedBody, currentTargetPos.current);
+    const targetPos = getActiveTargetPos(currentTargetPos.current);
     const anim = animRef.current;
 
     if (anim.active) {
       anim.progress = Math.min(1, anim.progress + delta / anim.duration);
       const eased = easeInOutCubic(anim.progress);
 
-      const targetDest = anim.isFixedTarget ? anim.fixedTarget : bodyPos;
+      const targetDest = anim.isFixedTarget ? anim.fixedTarget : targetPos;
       desiredEndPos.current.copy(targetDest).add(anim.endOffset);
 
       camera.position.lerpVectors(anim.startPos, desiredEndPos.current, eased);
@@ -170,28 +248,34 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       if (anim.progress >= 1) {
         anim.active = false;
       }
-      prevTrackedPosRef.current.copy(bodyPos);
+      prevTrackedPosRef.current.copy(targetPos);
       hasPrevTrackedRef.current = true;
     } else {
-      if (selectedBody !== 'sun' && hasPrevTrackedRef.current) {
-        deltaVec.current.copy(bodyPos).sub(prevTrackedPosRef.current);
+      const shouldTrack = missionActive
+        ? missionCameraMode !== 'arc'
+        : selectedBody !== 'sun';
+
+      if (shouldTrack && hasPrevTrackedRef.current) {
+        deltaVec.current.copy(targetPos).sub(prevTrackedPosRef.current);
         camera.position.add(deltaVec.current);
         controls.target.add(deltaVec.current);
       }
-      prevTrackedPosRef.current.copy(bodyPos);
+      prevTrackedPosRef.current.copy(targetPos);
       hasPrevTrackedRef.current = true;
 
-      if (cameraPreset === 'cinematic' && !userInteractingRef.current) {
+      if (!missionActive && cameraPreset === 'cinematic' && !userInteractingRef.current) {
         driftAngleRef.current += delta * 0.085;
-        const focusCenter = selectedBody === 'sun' ? new THREE.Vector3(0, 0, 0) : bodyPos;
+        const focusCenter = selectedBody === 'sun' ? new THREE.Vector3(0, 0, 0) : targetPos;
         const offset = camera.position.clone().sub(focusCenter);
         offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), delta * 0.09);
         camera.position.copy(focusCenter).add(offset);
       }
     }
 
-    const r = getBodySceneRadius(selectedBody, simRefs.current.scaleMix);
-    controls.minDistance = Math.max(1.1, r * 1.65);
+    const minDist = missionActive && missionCameraMode === 'craft'
+      ? 1.4
+      : Math.max(1.1, getBodySceneRadius(selectedBody, simRefs.current.scaleMix) * 1.65);
+    controls.minDistance = minDist;
     controls.update();
   });
 

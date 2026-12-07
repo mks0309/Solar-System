@@ -5,6 +5,7 @@ import {
   EyeOff,
   Grid,
   Orbit,
+  Rocket,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -31,6 +32,7 @@ interface TopBarProps {
   onToggleGrid: () => void;
   onToggleAudio: () => void;
   onToggleCinema: () => void;
+  onToggleMission: () => void;
 }
 
 const CAMERA_VIEWS: Array<{ id: CameraPreset; label: string }> = [
@@ -54,6 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleGrid,
   onToggleAudio,
   onToggleCinema,
+  onToggleMission,
 }) => {
   const [useUTC, setUseUTC] = useState(true);
   const [presetsOpen, setPresetsOpen] = useState(false);
@@ -89,7 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-2.5 pt-2.5 sm:px-5 sm:pt-4">
       <div className="max-w-[1680px] mx-auto flex items-start justify-between gap-2">
         {/* Left: Brand & Live Observatory Clock */}
-        <div className="pointer-events-auto glass-panel rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 sm:gap-3 min-w-0 max-w-[calc(100vw-166px)] sm:max-w-none overflow-hidden">
+        <div className="pointer-events-auto glass-panel rounded-2xl px-2.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2 sm:gap-3 min-w-0 max-w-[calc(100vw-206px)] sm:max-w-none overflow-hidden">
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-amber-500 to-yellow-200 shadow-[0_0_12px_rgba(251,191,36,0.85)]" />
             <div className="leading-none">
@@ -157,8 +160,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </div>
 
-        {/* Right: Celestial Moments + Display Menu + Audio + Cinema Mode */}
+        {/* Right: Mars Mission + Celestial Moments + Display Menu + Audio + Cinema Mode */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+          {/* Guided Earth -> Mars Mission Toggle */}
+          <button
+            type="button"
+            onClick={onToggleMission}
+            title="Guided Earth to Mars Mission (SpaceX & NASA)"
+            className={`glass-panel rounded-xl p-2 sm:px-3 sm:py-2.5 flex items-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${settings.missionActive ? 'border-orange-400/60 bg-orange-500/20 text-orange-100 shadow-[0_0_16px_rgba(249,115,22,0.35)]' : 'text-slate-100 hover:border-orange-300/45 hover:text-orange-100'}`}
+          >
+            <Rocket className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">Mars Mission</span>
+          </button>
+
           {/* Celestial Moments Dropdown */}
           <div className="relative">
             <button
